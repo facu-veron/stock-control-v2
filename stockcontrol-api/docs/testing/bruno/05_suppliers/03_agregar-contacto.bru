@@ -1,0 +1,25 @@
+meta {
+  name: Agregar Contacto a Proveedor
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/suppliers/{{supplierId}}/contacts
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "name": "Juan Pérez",
+    "position": "Gerente de Ventas",
+    "phone": "+54 11 5555-0002",
+    "email": "juan@proveedor.com",
+    "isPrimary": true
+  }
+}

@@ -1,0 +1,21 @@
+meta {
+  name: Emitir Factura AFIP
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/afip/invoice
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "saleId": "{{saleId}}"
+  }
+}

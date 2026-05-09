@@ -1,0 +1,40 @@
+meta {
+  name: Crear Venta
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/sales
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "ptoVta": 1,
+    "invoiceType": "TICKET",
+    "customerId": "{{customerId}}",
+    "items": [
+      {
+        "productId": "{{productId}}",
+        "quantity": 2,
+        "unitPrice": 1000
+      }
+    ]
+  }
+}
+
+script:post-response {
+  if (res.status === 201) {
+    const body = res.getBody();
+    if (body?.data?.id) {
+      bru.setEnvVar("saleId", body.data.id);
+      console.log("Venta creada:", body.data.saleNumber);
+    }
+  }
+}

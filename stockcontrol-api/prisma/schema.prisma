@@ -1,0 +1,1253 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../generated/prisma"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [citext]
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Enums (Core + Billing)
+// ─────────────────────────────────────────────────────────────────────────────
+enum Role {
+  ADMIN
+  EMPLOYEE
+}
+
+enum TaxStatus {
+  RESPONSABLE_INSCRIPTO
+  MONOTRIBUTO
+  EXENTO
+  CONSUMIDOR_FINAL
+}
+
+enum DocumentType {
+  DNI
+  CUIT
+  CUIL
+  PASAPORTE
+}
+
+enum AfipMode {
+  HOMOLOGACION
+  PRODUCCION
+}
+
+// Billing
+enum BillingInterval {
+  ONE_TIME
+  MONTH
+  YEAR
+}
+
+enum SubscriptionStatus {
+  INCOMPLETE
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  UNPAID
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+  UNCOLLECTIBLE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+  CANCELLED
+  AUTHORIZED
+}
+
+enum PaymentProcessor {
+  STRIPE
+  MERCADOPAGO
+  OTHER
+}
+
+enum CouponDuration {
+  ONCE
+  REPEATING
+  FOREVER
+}
+
+// Nuevos enums para MercadoPago
+enum MPPaymentMethod {
+  ACCOUNT_MONEY
+  CREDIT_CARD
+  DEBIT_CARD
+  BANK_TRANSFER
+  CASH
+  TICKET
+  BOLBRADESCO
+  OXXO
+  BANCOMER
+  PSE
+  EFECTY
+  REDPAGOS
+  RAPIPAGO
+  PAGOFACIL
+  OTHER
+}
+
+enum MPPreferenceStatus {
+  ACTIVE
+  PAUSED
+  EXPIRED
+  CANCELLED
+}
+
+enum MPPaymentMode {
+  GATEWAY // Checkout Pro
+  AGGREGATOR // Checkout API
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Multitenancy core
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MONEDAS - Catálogo de monedas según AFIP
+// ─────────────────────────────────────────────────────────────────────────────
+model Currency {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  code String // Código AFIP: "PES", "DOL", "060" (EURO), etc.
+  name String // Nombre completo: "PESOS", "Dólar ESTADOUNIDENSE", etc.
+
+  // Exchange rate information (Información de tipo de cambio)
+  symbol   String? // Símbolo: "$", "US$", "€"
+  decimals Int     @default(2) // Cantidad de decimales
+  isActive Boolean @default(true) // Si está activa para uso
+
+  // Relations (Relaciones)
+  tenantsUsingAsPrimary Tenant[] @relation("TenantDefaultCurrency") // Tenants que la usan como principal
+  sales                 Sale[]   @relation("SaleCurrency") // Ventas en esta moneda
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, code]) // Código único por tenant
+  @@index([tenantId, isActive])
+  @@map("currencies")
+}
+
+model Tenant {
+  id   String   @id @default(cuid())
+  name String   @unique
+  cuit String   @unique
+  mode AfipMode @default(HOMOLOGACION)
+
+  // ===== DATOS FISCALES PARA FACTURACIÓN ELECTRÓNICA =====
+  // Legal business name (Razón Social)
+  legalName String? // Razón social completa de la empresa
+
+  // Tax identification (Identificación fiscal)
+  taxCondition TaxStatus @default(RESPONSABLE_INSCRIPTO) // Condición frente al IVA
+  taxId        String? // Número de Inscripción en Ingresos Brutos
+
+  // Business start date (Fecha de inicio de actividades)
+  businessStartDate DateTime? // Fecha de inicio de actividades declarada ante AFIP
+
+  // ===== DOMICILIO FISCAL / COMERCIAL =====
+  // Main address (Dirección principal)
+  address       String? // Calle
+  addressNumber String? // Número de calle
+  addressFloor  String? // Piso/Depto (opcional)
+
+  // Location details (Detalles de ubicación)
+  locality   String? // Localidad/Ciudad
+  province   String? // Provincia
+  postalCode String? // Código Postal
+  country    String? @default("Argentina") // País
+
+  // ===== DATOS DE CONTACTO =====
+  // Contact information (Información de contacto)
+  phoneNumber String? // Teléfono principal
+  email       String? // Email de contacto
+  website     String? // Sitio web
+
+  // ===== CONFIGURACIÓN DE MONEDAS =====
+  // Currency settings (Configuración de monedas)
+  defaultCurrencyId String? // ID de la moneda por defecto (opcional)
+  defaultCurrency   Currency? @relation("TenantDefaultCurrency", fields: [defaultCurrencyId], references: [id])
+
+  // Relación inversa: monedas del tenant
+  currencies Currency[]
+
+  // ===== CONFIGURACIÓN ADICIONAL =====
+  // Additional settings (Configuración adicional)
+  timezone String  @default("America/Argentina/Buenos_Aires")
+  logoUrl  String? // URL del logo de la empresa
+
+  // Relaciones 1-N existentes
+  users       User[]
+  afipCred    AfipCredential?
+  pos         AfipPointOfSale[]
+  categories  Category[]
+  suppliers   Supplier[]
+  products    Product[]
+  customers   Customer[]
+  sales       Sale[]
+  saleItems   SaleItem[]
+  tags        Tag[]
+  productTags ProductTag[]
+
+  // Billing
+  subscriptions Subscription[]
+  invoices      Invoice[]
+  payments      Payment[]
+  couponUses    CouponRedemption[]
+  webhooks      WebhookEvent[]
+
+  // Nuevas relaciones para MercadoPago
+  mpCredentials   MPCredential[]
+  mpPreferences   MPPreference[]
+  mpPayments      MPPayment[]
+  mpSubscriptions MPSubscription[]
+
+  // Nuevas relaciones para auditoría y configuración
+  auditLogs      AuditLog[]
+  settings       TenantSettings?
+  stockMovements StockMovement[]
+  dailySummaries DailySummary[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("tenants")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MERCADOPAGO - Credenciales y configuración
+// ─────────────────────────────────────────────────────────────────────────────
+model MPCredential {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  // Credenciales principales
+  publicKey    String
+  accessToken  String // Encriptado en la aplicación
+  clientId     String?
+  clientSecret String? // Encriptado en la aplicación
+
+  // Configuración del ambiente
+  isProduction Boolean @default(false)
+  country      String  @default("AR") // AR, BR, MX, etc.
+
+  // Configuración de webhook
+  webhookSecret String? // Para validar webhooks de MP
+  webhookUrl    String?
+
+  // Configuración de comisiones (para tu sistema)
+  commissionRate  Decimal? @db.Decimal(5, 4) // Tu comisión por transacción
+  fixedCommission Decimal? @db.Decimal(12, 2) // Comisión fija por transacción
+
+  // Estado y validación
+  isActive        Boolean   @default(true)
+  isValidated     Boolean   @default(false)
+  lastValidatedAt DateTime?
+  validationError String?
+
+  // Relaciones
+  preferences   MPPreference[]
+  payments      MPPayment[]
+  subscriptions MPSubscription[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, isProduction]) // Solo una credencial por ambiente por tenant
+  @@index([tenantId, isActive])
+  @@map("mp_credentials")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MERCADOPAGO - Preferencias de pago (Checkout Pro)
+// ─────────────────────────────────────────────────────────────────────────────
+model MPPreference {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  credentialId String
+  credential   MPCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+
+  // Identificadores de MercadoPago
+  mpPreferenceId   String  @unique // ID generado por MP
+  initPoint        String? // URL de checkout
+  sandboxInitPoint String? // URL de checkout en sandbox
+
+  // Referencia interna
+  externalReference String? // Tu referencia interna (ej: sale_id, subscription_id)
+  description       String
+
+  // Configuración de pago
+  mode        MPPaymentMode      @default(GATEWAY)
+  status      MPPreferenceStatus @default(ACTIVE)
+  totalAmount Decimal            @db.Decimal(12, 2)
+  currency    String             @default("ARS")
+
+  // Items de la preferencia (JSON para flexibilidad)
+  items Json
+
+  // URLs de retorno
+  successUrl String?
+  failureUrl String?
+  pendingUrl String?
+
+  // Configuración adicional
+  maxInstallments        Int?
+  excludedPaymentMethods Json? // Array de métodos excluidos
+  excludedPaymentTypes   Json? // Array de tipos excluidos
+
+  // Datos del comprador (opcional)
+  payerEmail          String?
+  payerName           String?
+  payerPhone          String?
+  payerIdentification Json? // {type, number}
+
+  // Fechas importantes
+  expiresAt DateTime?
+
+  // Relación con pagos realizados
+  payments MPPayment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, status])
+  @@index([externalReference])
+  @@index([credentialId])
+  @@map("mp_preferences")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MERCADOPAGO - Pagos procesados
+// ─────────────────────────────────────────────────────────────────────────────
+model MPPayment {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  credentialId String
+  credential   MPCredential @relation(fields: [credentialId], references: [id])
+
+  preferenceId String?
+  preference   MPPreference? @relation(fields: [preferenceId], references: [id])
+
+  // Identificadores de MercadoPago
+  mpPaymentId       String  @unique // ID del pago en MP
+  mpOrderId         String? // ID de la orden en MP
+  externalReference String? // Tu referencia interna
+
+  // Detalles del pago
+  status        String // approved, pending, rejected, cancelled, etc.
+  statusDetail  String? // Detalle específico del estado
+  paymentMethod MPPaymentMethod
+  paymentTypeId String? // credit_card, debit_card, etc.
+
+  // Montos
+  transactionAmount Decimal  @db.Decimal(12, 2)
+  totalPaidAmount   Decimal? @db.Decimal(12, 2)
+  netReceivedAmount Decimal? @db.Decimal(12, 2) // Lo que realmente recibe el tenant
+  currency          String   @default("ARS")
+
+  // Comisiones
+  mercadopagoFee Decimal? @db.Decimal(12, 2) // Comisión de MP
+  platformFee    Decimal? @db.Decimal(12, 2) // Tu comisión
+
+  // Información del pagador
+  payerEmail          String?
+  payerName           String?
+  payerPhone          String?
+  payerIdentification Json? // {type, number}
+
+  // Información de la tarjeta (si aplica)
+  cardLastFourDigits  String?
+  cardFirstSixDigits  String?
+  cardExpirationMonth Int?
+  cardExpirationYear  Int?
+  cardholderName      String?
+
+  // Cuotas
+  installments      Int?     @default(1)
+  installmentAmount Decimal? @db.Decimal(12, 2)
+
+  // Fechas importantes
+  dateApproved    DateTime?
+  dateCreated     DateTime?
+  dateLastUpdated DateTime?
+
+  // Información adicional
+  description String?
+  metadata    Json? // Información adicional que quieras almacenar
+
+  // Webhook data
+  webhookPayload Json? // Payload completo del webhook para auditoría
+
+  // Relación con el sistema de billing interno
+  invoiceId String?
+  invoice   Invoice? @relation(fields: [invoiceId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, status])
+  @@index([externalReference])
+  @@index([credentialId])
+  @@index([mpPaymentId])
+  @@map("mp_payments")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MERCADOPAGO - Suscripciones
+// ─────────────────────────────────────────────────────────────────────────────
+model MPSubscription {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  credentialId String
+  credential   MPCredential @relation(fields: [credentialId], references: [id])
+
+  // Identificadores
+  mpSubscriptionId  String  @unique // ID en MercadoPago
+  externalReference String? // Tu referencia interna
+
+  // Plan de suscripción
+  planId String?
+  reason String // Descripción de qué se está pagando
+
+  // Configuración
+  frequency     Int // 1 = mensual, 12 = anual, etc.
+  frequencyType String // "months", "days", "years"
+  repetitions   Int? // null = infinito
+  billingDay    Int? // Día del mes para cobrar (1-28)
+
+  // Montos
+  amount   Decimal @db.Decimal(12, 2)
+  currency String  @default("ARS")
+
+  // Estado
+  status String // authorized, paused, cancelled, finished
+
+  // Información del suscriptor
+  payerEmail          String
+  payerName           String?
+  payerPhone          String?
+  payerIdentification Json? // {type, number}
+
+  // Fechas importantes
+  startDate       DateTime
+  endDate         DateTime?
+  nextPaymentDate DateTime?
+
+  // URLs de retorno
+  backUrl String?
+
+  // Configuración del método de pago
+  cardToken String? // Token de tarjeta para cobros automáticos
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, status])
+  @@index([externalReference])
+  @@index([credentialId])
+  @@map("mp_subscriptions")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Billing (Catálogo de planes/precios global) + Suscripciones/Facturas/Pagos
+// ─────────────────────────────────────────────────────────────────────────────
+model Plan {
+  id          String  @id @default(cuid())
+  code        String  @unique // p.ej. "BASIC", "PRO", "LIFETIME"
+  name        String
+  description String?
+  active      Boolean @default(true)
+
+  // Metadatos opcionales (limitaciones por plan)
+  maxUsers    Int?
+  maxProducts Int?
+  maxSales    Int?
+  features    Json? // Array de features incluidas
+
+  prices    Price[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("plans")
+}
+
+model Price {
+  id     String @id @default(cuid())
+  planId String
+  plan   Plan   @relation(fields: [planId], references: [id])
+
+  interval BillingInterval
+  amount   Decimal         @db.Decimal(12, 2)
+  currency String          @default("ARS")
+  active   Boolean         @default(true)
+
+  processor        PaymentProcessor?
+  processorPriceId String?
+
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  Subscription Subscription[]
+
+  @@index([planId])
+  @@index([interval, active])
+  @@map("prices")
+}
+
+model Subscription {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  priceId String
+  price   Price  @relation(fields: [priceId], references: [id])
+
+  status             SubscriptionStatus @default(INCOMPLETE)
+  quantity           Int                @default(1)
+  trialEndsAt        DateTime?
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+
+  cancelAt   DateTime?
+  canceledAt DateTime?
+
+  processor           PaymentProcessor?
+  processorCustomerId String?
+  processorSubId      String?
+
+  couponRedemptionId String?
+  couponRedemption   CouponRedemption? @relation(fields: [couponRedemptionId], references: [id])
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  Invoice   Invoice[]
+
+  @@index([tenantId, status])
+  @@map("subscriptions")
+}
+
+model Invoice {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  subscriptionId String?
+  subscription   Subscription? @relation(fields: [subscriptionId], references: [id])
+
+  number     String?       @unique
+  currency   String        @default("ARS")
+  amountDue  Decimal       @db.Decimal(12, 2)
+  taxAmount  Decimal?      @db.Decimal(12, 2)
+  amountPaid Decimal       @default(0) @db.Decimal(12, 2)
+  dueDate    DateTime?
+  status     InvoiceStatus @default(DRAFT)
+
+  hostedInvoiceUrl   String?
+  pdfUrl             String?
+  processor          PaymentProcessor?
+  processorInvoiceId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payments   Payment[]
+  mpPayments MPPayment[] // Nueva relación con pagos de MercadoPago
+
+  @@index([tenantId, status])
+  @@map("invoices")
+}
+
+model Payment {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  invoiceId String?
+  invoice   Invoice? @relation(fields: [invoiceId], references: [id])
+
+  amount   Decimal       @db.Decimal(12, 2)
+  currency String        @default("ARS")
+  status   PaymentStatus @default(PENDING)
+  method   String?
+
+  processor          PaymentProcessor?
+  processorPaymentId String?
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, status])
+  @@map("payments")
+}
+
+model Coupon {
+  id               String         @id @default(cuid())
+  code             String         @unique // p.ej. "BIENVENIDO10"
+  name             String?
+  percentOff       Decimal?       @db.Decimal(5, 2)
+  amountOff        Decimal?       @db.Decimal(12, 2)
+  currency         String?
+  duration         CouponDuration @default(ONCE)
+  durationInMonths Int?
+  maxRedemptions   Int?
+  redeemBy         DateTime?
+  active           Boolean        @default(true)
+
+  appliesToPlanId  String?
+  appliesToPriceId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  redemptions CouponRedemption[]
+
+  @@map("coupons")
+}
+
+model CouponRedemption {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  couponId String
+  coupon   Coupon @relation(fields: [couponId], references: [id])
+
+  timesRedeemed   Int       @default(0)
+  firstRedeemedAt DateTime?
+  lastRedeemedAt  DateTime?
+  active          Boolean   @default(true)
+
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  Subscription Subscription[]
+
+  @@unique([tenantId, couponId])
+  @@index([tenantId])
+  @@map("coupon_redemptions")
+}
+
+model WebhookEvent {
+  id         String           @id @default(cuid())
+  processor  PaymentProcessor
+  eventType  String
+  externalId String?
+  payload    Json
+  receivedAt DateTime         @default(now())
+  handled    Boolean          @default(false)
+  handledAt  DateTime?
+  error      String? // Para registrar errores en el procesamiento
+  retryCount Int              @default(0)
+  Tenant     Tenant?          @relation(fields: [tenantId], references: [id])
+  tenantId   String?
+
+  @@index([processor, eventType])
+  @@index([handled, retryCount])
+  @@map("webhook_events")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AFIP (credenciales, token, puntos de venta)
+// ─────────────────────────────────────────────────────────────────────────────
+model AfipCredential {
+  id String @id @default(cuid())
+
+  tenantId String @unique
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  certPem String
+  keyPem  String
+  service String @default("wsfe")
+
+  token     AfipToken?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@map("afip_credentials")
+}
+
+model AfipToken {
+  id String @id @default(cuid())
+
+  credentialId String         @unique
+  credential   AfipCredential @relation(fields: [credentialId], references: [id])
+
+  token          String
+  sign           String
+  generationTime DateTime
+  expirationTime DateTime
+  rawXml         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("afip_tokens")
+}
+
+model AfipPointOfSale {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  ptoVta      Int
+  description String?
+  active      Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  Sale      Sale[]
+
+  @@unique([tenantId, ptoVta])
+  @@index([tenantId])
+  @@map("afip_pos")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Usuarios
+// ─────────────────────────────────────────────────────────────────────────────
+model User {
+  id       String @id @default(cuid())
+  tenantId String
+  name     String
+  email    String @db.Citext
+  password String
+  role     Role   @default(EMPLOYEE)
+
+  pinHash       String?
+  pinLastUsedAt DateTime?
+
+  // Información adicional del usuario
+  firstName   String?
+  lastName    String?
+  phoneNumber String?
+  avatarUrl   String?
+  lastLoginAt DateTime?
+  timezone    String?   @default("America/Argentina/Buenos_Aires")
+  phone       String? // Teléfono del empleado
+
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  Tenant         Tenant          @relation(fields: [tenantId], references: [id])
+  Sale           Sale[]
+  auditLogs      AuditLog[]
+  stockMovements StockMovement[]
+
+  @@unique([tenantId, email])
+  @@unique([tenantId, pinHash])
+  @@index([tenantId])
+  @@index([tenantId, active])
+  @@map("users")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Catálogo y Productos
+// ─────────────────────────────────────────────────────────────────────────────
+model Category {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  name        String
+  description String?
+  color       String? @default("#3b82f6")
+  sortOrder   Int?    @default(0)
+
+  products Product[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@index([tenantId, sortOrder])
+  @@map("categories")
+}
+
+model Supplier {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  name        String
+  description String? // Descripción del proveedor
+  contact     String?
+  email       String?
+  phone       String?
+  address     String?
+  taxId       String? // CUIT/DNI del proveedor
+
+  products Product[]
+  contacts SupplierContact[] // Contactos del proveedor
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("suppliers")
+}
+
+model SupplierContact {
+  id String @id @default(cuid())
+
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  name     String // Nombre del contacto
+  position String? // Cargo del contacto
+  phone    String? // Teléfono del contacto
+  email    String? // Email del contacto
+  notes    String? // Notas adicionales
+
+  isPrimary Boolean @default(false) // Indica si es el contacto principal
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([supplierId])
+  @@map("supplier_contacts")
+}
+
+model Tag {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  name  String
+  color String? @default("#6b7280")
+
+  productTags ProductTag[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name]) // tag único por tenant
+  @@index([tenantId])
+  @@map("tags")
+}
+
+model Product {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  // Relaciones de catálogo
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id])
+
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  // Atributos del producto
+  name        String
+  description String?
+  sku         String?
+  barcode     String?
+  price       Decimal  @db.Decimal(12, 2)
+  cost        Decimal? @db.Decimal(12, 2)
+
+  // Gestión de stock
+  stock          Int     @default(0)
+  minStock       Int     @default(0)
+  maxStock       Int?
+  reservedStock  Int     @default(0) // Stock reservado para ventas pendientes
+  trackInventory Boolean @default(true)
+
+  unit       String   @default("unidad")
+  brand      String?
+  color      String?
+  size       String?
+  material   String?
+  weight     Decimal? @db.Decimal(8, 3) // en kg
+  dimensions String? // "alto x ancho x profundidad"
+
+  ivaRate Decimal? @db.Decimal(5, 2)
+  active  Boolean  @default(true)
+  image   String?
+  images  Json? // Array de URLs de imágenes adicionales
+
+  // SEO y búsqueda
+  searchKeywords String? // Palabras clave para búsqueda interna
+
+  productTags    ProductTag[]
+  saleItems      SaleItem[]
+  stockMovements StockMovement[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([tenantId, sku]) // sku único por tenant
+  @@index([tenantId, name]) // búsquedas por nombre
+  @@index([tenantId, barcode]) // búsquedas por código de barras
+  @@index([tenantId, stock, minStock]) // alertas de bajo stock
+  @@index([tenantId, active])
+  @@index([categoryId])
+  @@index([supplierId])
+  @@map("products")
+}
+
+// Unión explícita Product ↔ Tag (con tenantId para scoping y auditoría)
+model ProductTag {
+  productId String
+  tagId     String
+  tenantId  String
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@id([productId, tagId]) // evita duplicar el mismo tag en el mismo producto
+  @@index([tenantId])
+  @@map("product_tags")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Clientes y Ventas (con detalle de líneas)
+// ─────────────────────────────────────────────────────────────────────────────
+model Customer {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  name           String
+  documentType   DocumentType
+  documentNumber String
+  taxStatus      TaxStatus
+  email          String?
+  phoneNumber    String?
+  address        String?
+  city           String?
+  state          String?
+  postalCode     String?
+  country        String?      @default("AR")
+  taxId          String? // CUIT/DNI adicional
+
+  // Información comercial
+  creditLimit  Decimal? @db.Decimal(12, 2)
+  paymentTerms Int?     @default(0) // Días de crédito
+  discount     Decimal? @db.Decimal(5, 2) // Descuento por defecto
+
+  // Estado del cliente
+  active Boolean @default(true)
+  notes  String?
+
+  sales Sale[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, documentType, documentNumber]) // evita duplicar DNI/CUIT por tenant
+  @@index([tenantId, documentNumber])
+  @@index([tenantId, name])
+  @@index([tenantId, active])
+  @@map("customers")
+}
+
+model Sale {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  // Atribución a vendedor
+  employeeId String?
+  employee   User?   @relation(fields: [employeeId], references: [id])
+
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id])
+
+  posId String?
+  pos   AfipPointOfSale? @relation(fields: [posId], references: [id])
+
+  // Numeración y referencia
+  saleNumber String? // Número interno de venta
+  reference  String? // Referencia adicional
+
+  // Totales de la venta (congelados al momento)
+  subtotal      Decimal  @default(0) @db.Decimal(12, 2)
+  taxTotal      Decimal? @db.Decimal(12, 2)
+  discountTotal Decimal? @db.Decimal(12, 2)
+  grandTotal    Decimal  @default(0) @db.Decimal(12, 2)
+
+  // Currency (Moneda de la venta)
+  currencyId   String? // ID de la moneda (opcional, fallback a PES en lógica)
+  currency     Currency? @relation("SaleCurrency", fields: [currencyId], references: [id])
+  exchangeRate Decimal?  @db.Decimal(12, 6) // Tipo de cambio al momento de la venta (si aplica)
+
+  // AFIP
+  ptoVta     Int
+  cbteTipo   Int
+  cbteNro    Int? // Número de comprobante AFIP
+  cae        String?
+  caeVto     DateTime?
+  afipStatus String?
+  afipError  String? // Para almacenar errores de AFIP
+
+  // Estado de la venta
+  status        String @default("DRAFT") // DRAFT, CONFIRMED, CANCELLED
+  paymentStatus String @default("PENDING") // PENDING, PARTIAL, PAID
+
+  // Información adicional
+  notes String?
+
+  // Fechas importantes
+  saleDate DateTime  @default(now()) // Fecha de la venta
+  dueDate  DateTime? // Fecha de vencimiento (para ventas a crédito)
+
+  items SaleItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, saleNumber]) // Número de venta único por tenant
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, paymentStatus])
+  @@index([tenantId, saleDate])
+  @@index([employeeId])
+  @@index([customerId])
+  @@index([posId])
+  @@map("sales")
+}
+
+model SaleItem {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  saleId String
+  sale   Sale   @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+
+  // Datos "congelados" al momento de vender
+  productName String
+  skuSnapshot String?
+  unitPrice   Decimal  @db.Decimal(12, 2)
+  unitCost    Decimal? @db.Decimal(12, 2) // Para cálculo de rentabilidad
+  quantity    Int
+  discount    Decimal? @db.Decimal(5, 2) // Descuento aplicado al item
+  ivaRate     Decimal? @db.Decimal(5, 2)
+  lineTotal   Decimal  @db.Decimal(12, 2)
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([saleId])
+  @@index([productId])
+  @@map("sale_items")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AUDITORIA Y LOGS (Opcional pero recomendado)
+// ─────────────────────────────────────────────────────────────────────────────
+model AuditLog {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id])
+
+  // Detalles de la acción
+  entityType String // "Product", "Sale", "Customer", etc.
+  entityId   String // ID del registro modificado
+  action     String // "CREATE", "UPDATE", "DELETE"
+
+  // Datos del cambio
+  oldValues Json? // Valores anteriores
+  newValues Json? // Valores nuevos
+  changes   Json? // Solo los campos que cambiaron
+
+  // Metadatos
+  ipAddress String?
+  userAgent String?
+  sessionId String?
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, entityType, entityId])
+  @@index([tenantId, userId])
+  @@index([tenantId, createdAt])
+  @@map("audit_logs")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CONFIGURACIONES DEL TENANT
+// ─────────────────────────────────────────────────────────────────────────────
+model TenantSettings {
+  id String @id @default(cuid())
+
+  tenantId String @unique
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  // Configuraciones generales
+  businessName       String?
+  businessAddress    String?
+  businessPhone      String?
+  businessEmail      String?
+  businessWebsite    String?
+  businessLogo       String? // URL o path del logo de la empresa
+  businessImage      String? // URL o path de una imagen representativa
+  // Configuraciones de facturación
+  defaultTaxRate     Decimal? @db.Decimal(5, 2)
+  invoicePrefix      String?  @default("INV")
+  invoiceStartNumber Int?     @default(1)
+  salePrefix         String?  @default("VTA")
+  saleStartNumber    Int?     @default(1)
+
+  // Configuraciones de stock
+  lowStockAlert        Boolean @default(true)
+  negativeStockAllowed Boolean @default(false)
+  autoReduceStock      Boolean @default(true)
+
+  // Configuraciones de precios
+  pricesIncludeTax       Boolean @default(false)
+  allowPriceModification Boolean @default(true)
+  requireCostPrice       Boolean @default(false)
+
+  // Configuraciones de la UI
+  theme          String? @default("light")
+  language       String  @default("es")
+  dateFormat     String  @default("DD/MM/YYYY")
+  timeFormat     String  @default("HH:mm")
+  currency       String  @default("ARS")
+  currencySymbol String  @default("$")
+
+  // Notificaciones
+  emailNotifications    Boolean @default(true)
+  smsNotifications      Boolean @default(false)
+  lowStockNotifications Boolean @default(true)
+  salesNotifications    Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("tenant_settings")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// INVENTARIO Y MOVIMIENTOS DE STOCK
+// ─────────────────────────────────────────────────────────────────────────────
+model StockMovement {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id])
+
+  // Detalles del movimiento
+  type      String // "IN", "OUT", "ADJUSTMENT", "TRANSFER", "SALE", "RETURN"
+  quantity  Int // Cantidad (positiva para entradas, negativa para salidas)
+  reason    String? // Motivo del movimiento
+  reference String? // Referencia (ej: número de venta, compra, etc.)
+
+  // Stock antes y después del movimiento
+  stockBefore Int
+  stockAfter  Int
+
+  // Costos (para movimientos de entrada)
+  unitCost  Decimal? @db.Decimal(12, 2)
+  totalCost Decimal? @db.Decimal(12, 2)
+
+  notes String?
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, productId])
+  @@index([tenantId, type])
+  @@index([tenantId, createdAt])
+  @@index([productId, createdAt])
+  @@map("stock_movements")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// REPORTES Y MÉTRICAS (Para dashboard)
+// ─────────────────────────────────────────────────────────────────────────────
+model DailySummary {
+  id       String @id @default(cuid())
+  //testing
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  date DateTime @db.Date
+
+  // Métricas de ventas
+  totalSales    Int     @default(0)
+  totalRevenue  Decimal @default(0) @db.Decimal(12, 2)
+  totalCost     Decimal @default(0) @db.Decimal(12, 2)
+  totalProfit   Decimal @default(0) @db.Decimal(12, 2)
+  averageTicket Decimal @default(0) @db.Decimal(12, 2)
+
+  // Métricas de productos
+  topSellingProduct    String?
+  topSellingProductQty Int?    @default(0)
+  lowStockProducts     Int     @default(0)
+  outOfStockProducts   Int     @default(0)
+
+  // Métricas de clientes
+  newCustomers       Int @default(0)
+  returningCustomers Int @default(0)
+  totalCustomers     Int @default(0)
+
+  // Métricas de usuarios
+  activeUsers Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, date])
+  @@index([tenantId, date])
+  @@map("daily_summaries")
+}

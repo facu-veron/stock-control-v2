@@ -1,0 +1,20 @@
+meta {
+  name: Listar Productos
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/products
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+query {
+  page: 1
+  limit: 20
+}

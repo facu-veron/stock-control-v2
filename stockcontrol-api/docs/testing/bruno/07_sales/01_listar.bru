@@ -1,0 +1,20 @@
+meta {
+  name: Listar Ventas
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/sales
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+query {
+  page: 1
+  limit: 20
+}

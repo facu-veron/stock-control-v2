@@ -1,0 +1,22 @@
+meta {
+  name: Actualizar Categoría
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/categories/{{categoryId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "name": "Categoría actualizada",
+    "color": "#ec4899"
+  }
+}

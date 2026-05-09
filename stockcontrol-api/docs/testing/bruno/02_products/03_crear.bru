@@ -1,0 +1,35 @@
+meta {
+  name: Crear Producto
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/products
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "name": "Producto de prueba",
+    "categoryId": "{{categoryId}}",
+    "price": 1000,
+    "sku": "TEST-001",
+    "stock": 10,
+    "minStock": 2
+  }
+}
+
+script:post-response {
+  if (res.status === 201) {
+    const body = res.getBody();
+    if (body?.data?.id) {
+      bru.setEnvVar("productId", body.data.id);
+    }
+  }
+}

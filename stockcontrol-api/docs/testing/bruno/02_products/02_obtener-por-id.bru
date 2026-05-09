@@ -1,0 +1,15 @@
+meta {
+  name: Obtener Producto por ID
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/products/{{productId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

@@ -1,0 +1,21 @@
+meta {
+  name: Register Tenant
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/auth/register
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "name": "Admin",
+    "email": "admin@nuevotienda.com",
+    "password": "admin123",
+    "tenantName": "Nueva Tienda",
+    "cuit": "30-99999999-9"
+  }
+}

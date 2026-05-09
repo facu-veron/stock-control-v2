@@ -1,0 +1,34 @@
+meta {
+  name: Crear Proveedor
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/suppliers
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "name": "Proveedor Test SA",
+    "email": "ventas@proveedor.com",
+    "phone": "+54 11 5555-0001",
+    "taxId": "30-12345678-9",
+    "address": "Av. Industrial 100"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) {
+    const body = res.getBody();
+    if (body?.data?.id) {
+      bru.setEnvVar("supplierId", body.data.id);
+    }
+  }
+}

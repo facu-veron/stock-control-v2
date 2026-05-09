@@ -1,0 +1,28 @@
+meta {
+  name: Login Admin
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{adminEmail}}",
+    "password": "{{adminPassword}}"
+  }
+}
+
+script:post-response {
+  if (res.status === 200) {
+    const body = res.getBody();
+    if (body?.data?.token) {
+      bru.setEnvVar("token", body.data.token);
+      console.log("Token guardado:", body.data.token.slice(0, 30) + "...");
+    }
+  }
+}

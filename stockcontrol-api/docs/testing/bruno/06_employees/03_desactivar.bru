@@ -1,0 +1,15 @@
+meta {
+  name: Desactivar Empleado (solo Admin)
+  type: http
+  seq: 3
+}
+
+patch {
+  url: {{baseUrl}}/employees/{{employeeId}}/deactivate
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

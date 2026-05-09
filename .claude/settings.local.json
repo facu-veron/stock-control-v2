@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\Facundo\\\\Desktop\\\\clientes\\\\stock-control\" -Force)",
+      "Bash(Select-Object Name)",
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\Facundo\\\\Desktop\\\\clientes\\\\stock-control\\\\stockcontrol-api\\\\src\" -Recurse -File)",
+      "Bash(Select-Object FullName)",
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\Facundo\\\\Desktop\\\\clientes\\\\stock-control\\\\stockcontrol-web\\\\src\" -Recurse -Directory)"
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+meta {
+  name: Actualizar Cliente
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/customers/{{customerId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "phoneNumber": "+54 11 9999-0000",
+    "address": "Av. Siempre Viva 742"
+  }
+}

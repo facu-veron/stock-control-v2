@@ -1,0 +1,33 @@
+meta {
+  name: Crear Empleado (solo Admin)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/employees
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "name": "Nuevo Empleado",
+    "email": "nuevo@demo.com",
+    "password": "emp12345",
+    "role": "EMPLOYEE"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) {
+    const body = res.getBody();
+    if (body?.data?.id) {
+      bru.setEnvVar("employeeId", body.data.id);
+    }
+  }
+}

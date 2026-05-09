@@ -1,0 +1,15 @@
+meta {
+  name: Puntos de Venta AFIP
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/afip/points-of-sale
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

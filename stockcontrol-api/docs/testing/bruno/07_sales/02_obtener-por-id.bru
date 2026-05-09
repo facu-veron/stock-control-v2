@@ -1,0 +1,15 @@
+meta {
+  name: Obtener Venta por ID
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/sales/{{saleId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
