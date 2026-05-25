@@ -52,7 +52,14 @@ export async function createSale(input: CreateSaleInput, ctx: TenantContext) {
 
   validateInvoiceType(input.invoiceType, customer?.taxStatus ?? null);
 
-  // 3. Calcular líneas de la venta
+  // 3. Leer configuración de precios del tenant
+  const settings = await prisma.tenantSettings.findUnique({
+    where: { tenantId },
+    select: { pricesIncludeTax: true },
+  });
+  const pricesIncludeTax = settings?.pricesIncludeTax ?? false;
+
+  // 4. Calcular líneas de la venta
   const productMap = new Map(products.map(p => [p.id, p]));
 
   let subtotal = 0;
@@ -63,7 +70,15 @@ export async function createSale(input: CreateSaleInput, ctx: TenantContext) {
     const unitPrice = item.unitPrice ?? Number(product.price);
     const ivaRate = getIvaRate(item.ivaRate ?? Number(product.ivaRate ?? 21));
     const discountFactor = item.discount ? (1 - item.discount / 100) : 1;
-    const lineTotal = unitPrice * item.quantity * discountFactor;
+
+    // Cuando los precios YA incluyen IVA, extraemos la base neta (base imponible).
+    // lineTotal es siempre neto → AFIP usa lineTotal como BaseImp directamente.
+    // grandTotal = subtotal + taxTotal = precio bruto original (lo que paga el cliente).
+    const netUnitPrice = pricesIncludeTax
+      ? unitPrice / (1 + ivaRate / 100)
+      : unitPrice;
+
+    const lineTotal = netUnitPrice * item.quantity * discountFactor;
     const lineTax = lineTotal * (ivaRate / 100);
 
     subtotal += lineTotal;
@@ -84,7 +99,7 @@ export async function createSale(input: CreateSaleInput, ctx: TenantContext) {
 
   const grandTotal = subtotal + taxTotal;
 
-  // 4. Determinar cbteTipo numérico
+  // 5. Determinar cbteTipo numérico
   const INVOICE_TYPE_MAP: Record<InvoiceTypeUI, number> = {
     FACTURA_A: 1,
     FACTURA_B: 6,
@@ -92,7 +107,7 @@ export async function createSale(input: CreateSaleInput, ctx: TenantContext) {
     TICKET: 0,
   };
 
-  // 5. Crear la venta — el estado AFIP se gestiona por separado
+  // 6. Crear la venta — el estado AFIP se gestiona por separado
   const sale = await salesRepository.create({
     tenantId,
     employeeId: userId,
@@ -112,7 +127,7 @@ export async function createSale(input: CreateSaleInput, ctx: TenantContext) {
     items,
   });
 
-  // 6. Actualizar número de venta y descontar stock
+  // 7. Actualizar número de venta y descontar stock
   const saleNumber = await salesRepository.getNextSaleNumber(tenantId);
 
   await Promise.all([
@@ -140,7 +155,7 @@ export async function createSale(input: CreateSaleInput, ctx: TenantContext) {
     }),
   ]);
 
-  // 7. Emitir factura electrónica (si no es Ticket y hay credenciales AFIP)
+  // 8. Emitir factura electrónica (si no es Ticket y hay credenciales AFIP)
   //    Se ejecuta de forma asíncrona — no bloquea la respuesta de la venta.
   //    Si falla, la venta queda en CONFIRMED y se puede reintentar desde /api/afip/invoice.
   emitInvoiceAsync(sale.id, tenantId);
